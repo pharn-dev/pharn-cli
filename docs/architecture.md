@@ -300,9 +300,10 @@ Strictly read-only.
 - **Drift** (`lib/diff.ts`): the expected file set against the project. It is a report, not a preview, because it does
   not read the records; only `update` can tell an upgrade from a skip.
 - **Hooks** (`lib/hook-wiring.ts`): upstream's hook entries against the project's `settings.json` ∪
-  `settings.local.json`.
+  `settings.local.json`, then `hookGuardSettings`: a project file setting `"disableAllHooks": true`, and a guard
+  upstream wires with `"onFailure": "block"` that the project wires without it. User-level settings are not read.
 - `--no-drift` skips the clone. `--strict` exits 1 on an outdated, modified, missing, unreadable or
-  not-shipped-upstream finding, or an unwired hook (`strictFails`; the user-facing list is
+  not-shipped-upstream finding, an unwired hook, or either guard setting (`strictFails`; the user-facing list is
   [`status`'s Strict conditions](commands/status.md#strict-conditions)). Orphans and the `MODELS` and `PRETTIER` notes
   are advisory.
 - `--json` prints one object (`schemaVersion: 1`) through `serializeStatusReport`.

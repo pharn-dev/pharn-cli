@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { InstallDiff } from '../src/lib/diff.js';
-import type { HookWiringDiff } from '../src/lib/hook-wiring.js';
+import type {
+  HookGuardSettings,
+  HookWiringDiff,
+} from '../src/lib/hook-wiring.js';
 import type { InstallSource } from '../src/lib/release.js';
 import {
   buildStatusReport,
@@ -531,6 +534,80 @@ describe('strictFails', () => {
         hooks: { status: 'local-only', missing: [], localOnly: [] },
       }),
     ).toBe(false);
+  }); // CORE-594: either setting leaves a wired guard off, so either fails it.
+  it('fails on a settings file that sets disableAllHooks, or a fail-open guard', () => {
+    const entry = {
+      event: 'PreToolUse',
+      matcher: 'Write',
+      command: 'g',
+      args: [],
+    };
+    expect(
+      strictFails({
+        ...base,
+        guards: { disabledIn: ['.claude/settings.json'], failOpen: [] },
+      }),
+    ).toBe(true);
+    expect(
+      strictFails({
+        ...base,
+        guards: {
+          disabledIn: [],
+          failOpen: [{ file: '.claude/settings.local.json', entry }],
+        },
+      }),
+    ).toBe(true);
+    // Negative control: neither found.
+    expect(
+      strictFails({ ...base, guards: { disabledIn: [], failOpen: [] } }),
+    ).toBe(false);
+  });
+});
+
+describe('buildStatusReport — hook guard settings', () => {
+  const entry = {
+    event: 'PreToolUse',
+    matcher: 'Write',
+    command: 'g',
+    args: [],
+  };
+  const build = (guards: HookGuardSettings | undefined, strict = false) =>
+    buildStatusReport(
+      input({
+        strict,
+        drift: {
+          ...SURFACES,
+          diff: CLEAN,
+          hooks: HOOKS_OK,
+          guards,
+          unknown: [],
+          orphans: [],
+        },
+      }),
+    );
+
+  it('adds hooks.disabledIn and hooks.failOpen only when non-empty, failing --strict', () => {
+    const failOpen = [{ file: '.claude/settings.json', entry }];
+    const r = build(
+      { disabledIn: ['.claude/settings.local.json'], failOpen },
+      true,
+    );
+    expect(r.hooks).toMatchObject({
+      status: 'match',
+      disabledIn: ['.claude/settings.local.json'],
+      failOpen,
+    });
+    expect(r.strict).toEqual({ enabled: true, failed: true });
+  });
+
+  it('keeps the schemaVersion 1 bytes when neither is found', () => {
+    const clean = build({ disabledIn: [], failOpen: [] }, true);
+    expect(clean.hooks).not.toHaveProperty('disabledIn');
+    expect(clean.hooks).not.toHaveProperty('failOpen');
+    expect(clean.strict.failed).toBe(false);
+    expect(serializeStatusReport(clean)).toBe(
+      serializeStatusReport(build(undefined, true)),
+    );
   });
 });
 

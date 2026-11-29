@@ -1,7 +1,9 @@
 import type { InstallDiff } from './diff.js';
-import { hookWiringFails } from './hook-wiring.js';
+import { hookGuardSettingsFail, hookWiringFails } from './hook-wiring.js';
 import type {
+  FailOpenHook,
   HookEntry,
+  HookGuardSettings,
   HookReplacement,
   HookWiringDiff,
 } from './hook-wiring.js';
@@ -76,6 +78,11 @@ export interface StatusReport {
     // Present ONLY when non-empty: missing hooks the project wires in another
     // spelling — replace, not add.
     replace?: HookReplacement[];
+    // Present ONLY when non-empty: project settings files that set
+    // `"disableAllHooks": true`, and project wirings of an upstream
+    // `"onFailure": "block"` hook that lack it. Both fail `--strict`.
+    disabledIn?: string[];
+    failOpen?: FailOpenHook[];
   } | null;
   // null when the config carries no `models` block.
   models: {
@@ -110,6 +117,9 @@ export interface StatusReportInput {
   source: SourceSummary;
   drift: {
     hooks: HookWiringDiff;
+    // hookGuardSettings: what switches the wired guards off or fail-open.
+    // The clone path always sets it; absent reads as nothing found.
+    guards?: HookGuardSettings;
     unknown: readonly UnknownCapability[];
     // null when they could not be determined (see StatusReport.orphans).
     orphans: readonly Orphan[] | null;
@@ -130,10 +140,11 @@ export function strictFails(input: {
   outdated: boolean;
   diff?: InstallDiff;
   hooks?: HookWiringDiff;
+  guards?: HookGuardSettings;
   // A declared surface upstream ships no file for: the install is incomplete.
   absentUpstream?: readonly AbsentSurface[];
 }): boolean {
-  const { outdated, diff, hooks, absentUpstream } = input;
+  const { outdated, diff, hooks, guards, absentUpstream } = input;
   return (
     outdated ||
     (absentUpstream !== undefined && absentUpstream.length > 0) ||
@@ -143,7 +154,9 @@ export function strictFails(input: {
         diff.unreadable.length > 0)) ||
     // The diff's STATUS, not the note's presence: a hook wired only in
     // settings.local.json is noted, and is still wired.
-    (hooks !== undefined && hookWiringFails(hooks))
+    (hooks !== undefined && hookWiringFails(hooks)) ||
+    // A wired guard that never runs, or lets a write through when it fails.
+    (guards !== undefined && hookGuardSettingsFail(guards))
   );
 }
 
@@ -240,6 +253,12 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
             ...(drift.hooks.replace?.length
               ? { replace: drift.hooks.replace }
               : {}),
+            ...(drift.guards?.disabledIn.length
+              ? { disabledIn: drift.guards.disabledIn }
+              : {}),
+            ...(drift.guards?.failOpen.length
+              ? { failOpen: drift.guards.failOpen }
+              : {}),
           },
     models: modelsReport(config.models),
     unknownCapabilities:
@@ -273,6 +292,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
           outdated,
           diff: drift?.diff,
           hooks: drift?.hooks,
+          guards: drift?.guards,
           absentUpstream: drift?.absentUpstream,
         }),
     },

@@ -180,6 +180,23 @@ project. The `HOOKS` section works like this:
 - **Local only.** A hook wired **only** in `settings.local.json` counts as wired, since it runs for
   you, and `--strict` passes. The section still names it, because it reaches neither your teammates
   nor CI (where that file does not exist).
+- **Hooks off.** `"disableAllHooks": true` in `.claude/settings.json` or `.claude/settings.local.json`
+  makes Claude Code run no hook at all, both PHARN write guards included, while the wiring stays
+  exactly as committed. The section names each project file that sets it, as
+  `.claude/settings.json sets "disableAllHooks": true`, under `HOOKS OFF`, and `--strict` exits `1`.
+  The key absent, or set to anything but `true`, is no finding.
+- **Fail-open.** A hook upstream wires with `"onFailure": "block"` blocks the write when it cannot
+  start, exits with a code other than 0 or 2, or times out. A project line that wires the same hook
+  (same textual key) without that field lets the write through instead. The section lists each such
+  line with its file under `FAIL-OPEN`, and `--strict` exits `1`. A hook upstream wires without the
+  field (the `Stop` hook, say) is never reported. The paste-ready lines carry the field when upstream
+  sets it, so pasting one satisfies both checks.
+- **What it cannot see.** Whenever the section prints, it ends with two lines:
+  `User-level ~/.claude/settings.json is not read: a "disableAllHooks" set there is not seen.` and
+  `A report, not a guard: a setting added after this run is not seen either.` `status` reads your
+  settings files once, when it runs. Anything that can write a settings file (an agent with `Bash`,
+  say) can set either key afterwards, and nothing in `pharn` notices. Run `pharn status --strict` where
+  it matters, in CI for the committed `settings.json`. CI never sees `settings.local.json`.
 - **Symlinks.** A symlinked `settings.json` file is read through, as Claude Code does. A symlinked
   `.claude/` directory is refused. The copied-verbatim trusted docs, `.cjs`/`.mjs` hooks, `pharn/features/README.md`,
   pharn's `LICENSE` copy, and the contracts, `pharn-core` and floor dirs (`pharn/pharn-contracts/`,
@@ -215,8 +232,13 @@ exactly this. `--strict` exits `1` when any of these holds:
    - one of those hooks is wired in neither `.claude/settings.json` nor `.claude/settings.local.json`;
    - either of those two files cannot be read (it could wire anything, so the answer is unknown);
    - neither file exists.
+7. **Hooks off.** `.claude/settings.json` or `.claude/settings.local.json` sets `"disableAllHooks": true`.
+8. **Fail-open guard.** A hook the upstream `.claude/settings.json` wires with `"onFailure": "block"` is
+   wired in either project file, under the same event, matcher, command and args, without it.
 
-Under `--no-drift` only condition 1 is checked: there is no clone to compare conditions 2 to 6 against.
+Under `--no-drift` only condition 1 is checked: there is no clone to compare conditions 2 to 8 against,
+and no settings file is read. User-level `~/.claude/settings.json` is never read, so a
+`disableAllHooks` set there fails no condition.
 
 These are reported and **never** fail `--strict`:
 

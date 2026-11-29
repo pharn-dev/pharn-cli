@@ -7,7 +7,11 @@ import {
   diffHookWiring,
   displayHook,
   freshSettingsHookLines,
+  HOOK_SETTINGS_SCOPE_LINES,
   hookEntries,
+  hookGuardSettings,
+  hookGuardSettingsFail,
+  hookGuardSettingsLines,
   hookWiringFails,
   hookWiringLines,
   preservedSettingsHookLines,
@@ -1115,5 +1119,306 @@ describe('freshSettingsHookLines', () => {
       reason: 'a\u001bb is a symbolic link',
     });
     expect(head).toContain('a\\u001bb is a symbolic link');
+  });
+});
+
+// CORE-594: two settings leave the guards off, or failing open, while the
+// wiring compared above still looks complete. Neither is part of the textual
+// key, so `diffHookWiring` alone reported `match` for both.
+const GUARD =
+  'node "${CLAUDE_PROJECT_DIR}"/.claude/hooks/protect-trusted-paths.cjs';
+const STOP_ARGS = [
+  '${CLAUDE_PROJECT_DIR}/.claude/hooks/require-loop-record.cjs',
+];
+
+/** A settings object: the PreToolUse guard (onFailure as given) and the Stop hook. */
+function guarded(onFailure?: unknown, extra: Record<string, unknown> = {}) {
+  return {
+    ...extra,
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: 'Write|Edit',
+          hooks: [
+            {
+              type: 'command',
+              command: GUARD,
+              ...(onFailure === undefined ? {} : { onFailure }),
+            },
+          ],
+        },
+      ],
+      Stop: [
+        { hooks: [{ type: 'command', command: 'node', args: STOP_ARGS }] },
+      ],
+    },
+  };
+}
+
+describe('hookEntries — onFailure', () => {
+  const tmp = useTmpDir();
+
+  it('keeps "onFailure": "block" and drops any other value', () => {
+    const [blocking] = hookEntries(guarded('block'))!;
+    expect(blocking).toEqual({
+      event: 'PreToolUse',
+      matcher: 'Write|Edit',
+      command: GUARD,
+      args: [],
+      onFailure: 'block',
+    });
+    for (const other of [undefined, 'continue', true, 'BLOCK'])
+      expect(hookEntries(guarded(other))![0]).not.toHaveProperty('onFailure');
+  });
+
+  it('is not part of the textual key: a guard without it still matches', () => {
+    const repo = join(tmp.path(), 'repo');
+    const proj = join(tmp.path(), 'proj');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(join(proj, '.claude'), { recursive: true });
+    writeFileSync(
+      join(repo, '.claude/settings.json'),
+      JSON.stringify(guarded('block')),
+    );
+    writeFileSync(
+      join(proj, '.claude/settings.json'),
+      JSON.stringify(guarded()),
+    );
+    expect(diffHookWiring(repo, proj)).toEqual({
+      status: 'match',
+      missing: [],
+    });
+  });
+});
+
+describe('hookGuardSettings', () => {
+  const tmp = useTmpDir();
+  let n = 0;
+
+  // A fresh repo/project pair per call: one test makes several.
+  function setup(
+    upstream: unknown,
+    project: unknown | undefined,
+    local?: unknown,
+  ) {
+    n++;
+    const repo = join(tmp.path(), `repo${n}`);
+    const proj = join(tmp.path(), `proj${n}`);
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(join(proj, '.claude'), { recursive: true });
+    const put = (file: string, v: unknown) =>
+      writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v));
+    if (upstream !== undefined)
+      put(join(repo, '.claude/settings.json'), upstream);
+    if (project !== undefined)
+      put(join(proj, '.claude/settings.json'), project);
+    if (local !== undefined)
+      put(join(proj, '.claude/settings.local.json'), local);
+    return hookGuardSettings(repo, proj);
+  }
+
+  const CLEAN = { disabledIn: [], failOpen: [] };
+
+  it('names each project settings file that sets "disableAllHooks": true, settings.json first', () => {
+    const on = { disableAllHooks: true };
+    expect(setup(guarded('block'), guarded('block', on)).disabledIn).toEqual([
+      '.claude/settings.json',
+    ]);
+    expect(setup(guarded('block'), undefined, on).disabledIn).toEqual([
+      '.claude/settings.local.json',
+    ]);
+    expect(setup(guarded('block'), guarded('block', on), on)).toEqual({
+      disabledIn: ['.claude/settings.json', '.claude/settings.local.json'],
+      failOpen: [],
+    });
+    // Project-local: reported even when upstream wires nothing at all.
+    expect(setup(undefined, on).disabledIn).toEqual(['.claude/settings.json']);
+  });
+
+  it('negative control: a file without the key, or with any value but true, passes', () => {
+    expect(setup(guarded('block'), guarded('block'))).toEqual(CLEAN);
+    for (const value of [false, 'true', 1, null])
+      expect(
+        setup(guarded('block'), guarded('block', { disableAllHooks: value })),
+      ).toEqual(CLEAN);
+    // A nested key is not the setting.
+    expect(
+      setup(guarded('block'), { hooks: { disableAllHooks: true } }),
+    ).toEqual(CLEAN);
+  });
+
+  it('reports a guard upstream wires with "onFailure": "block" that a project file wires without it', () => {
+    const got = setup(guarded('block'), guarded());
+    expect(got.disabledIn).toEqual([]);
+    expect(got.failOpen).toEqual([
+      {
+        file: '.claude/settings.json',
+        entry: {
+          event: 'PreToolUse',
+          matcher: 'Write|Edit',
+          command: GUARD,
+          args: [],
+        },
+      },
+    ]);
+    expect(setup(guarded('block'), guarded('continue')).failOpen).toHaveLength(
+      1,
+    );
+  });
+
+  it('names settings.local.json when that is the file lacking it, and every lacking line', () => {
+    const got = setup(guarded('block'), guarded('block'), guarded());
+    expect(got.failOpen.map((f) => f.file)).toEqual([
+      '.claude/settings.local.json',
+    ]);
+    expect(
+      setup(guarded('block'), guarded(), guarded()).failOpen.map((f) => f.file),
+    ).toEqual(['.claude/settings.json', '.claude/settings.local.json']);
+  });
+
+  it('negative control: no finding when the project carries it, or upstream does not', () => {
+    expect(setup(guarded('block'), guarded('block'))).toEqual(CLEAN);
+    // Upstream wires the guard without the field: nothing to compare against.
+    expect(setup(guarded(), guarded())).toEqual(CLEAN);
+    // The Stop hook carries no onFailure upstream, so it is never reported.
+    expect(
+      setup(guarded('block'), guarded('block')).failOpen.some(
+        (f) => f.entry.event === 'Stop',
+      ),
+    ).toBe(false);
+  });
+
+  it('leaves an unwired or differently spelled guard to diffHookWiring', () => {
+    expect(setup(guarded('block'), {})).toEqual(CLEAN);
+    const relative = guarded();
+    relative.hooks.PreToolUse[0]!.hooks[0]!.command =
+      'node .claude/hooks/protect-trusted-paths.cjs';
+    expect(setup(guarded('block'), relative)).toEqual(CLEAN);
+  });
+
+  it('reads nothing from an absent or unreadable file, and an unreadable upstream reports no fail-open guard', () => {
+    expect(setup(guarded('block'), undefined)).toEqual(CLEAN);
+    expect(setup(guarded('block'), '{not json', '[1,')).toEqual(CLEAN);
+    expect(setup('{not json', guarded())).toEqual(CLEAN);
+    expect(setup(guarded('block'), '"just a string"')).toEqual(CLEAN);
+  });
+
+  it('refuses to read through a symlinked project .claude directory', () => {
+    const repo = join(tmp.path(), 'repo');
+    const real = join(tmp.path(), 'real');
+    const proj = join(tmp.path(), 'proj');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(real, { recursive: true });
+    mkdirSync(proj, { recursive: true });
+    writeFileSync(
+      join(repo, '.claude/settings.json'),
+      JSON.stringify(guarded('block')),
+    );
+    writeFileSync(
+      join(real, 'settings.json'),
+      JSON.stringify(guarded(undefined, { disableAllHooks: true })),
+    );
+    symlinkSync(real, join(proj, '.claude'));
+    expect(hookGuardSettings(repo, proj)).toEqual(CLEAN);
+  });
+});
+
+describe('hookGuardSettingsLines', () => {
+  const failOpen = {
+    file: '.claude/settings.json',
+    entry: { event: 'PreToolUse', matcher: 'Write', command: GUARD, args: [] },
+  };
+
+  it('is null, and never fails --strict, when neither setting is found', () => {
+    const clean = { disabledIn: [], failOpen: [] };
+    expect(hookGuardSettingsLines(clean)).toBeNull();
+    expect(hookGuardSettingsFail(clean)).toBe(false);
+  });
+
+  it('names each file setting disableAllHooks, and fails --strict', () => {
+    const g = {
+      disabledIn: ['.claude/settings.json', '.claude/settings.local.json'],
+      failOpen: [],
+    };
+    expect(hookGuardSettingsFail(g)).toBe(true);
+    const text = hookGuardSettingsLines(g)!.join('\n');
+    expect(text).toContain('HOOKS OFF');
+    expect(text).toContain('both PHARN write guards included');
+    expect(text).toContain(
+      '  .claude/settings.json sets "disableAllHooks": true',
+    );
+    expect(text).toContain(
+      '  .claude/settings.local.json sets "disableAllHooks": true',
+    );
+    expect(text).toContain('Remove the key, or set it to false.');
+    expect(text).not.toContain('FAIL-OPEN');
+  });
+
+  it('lists each fail-open line with its file through displayHook, and fails --strict', () => {
+    const g = { disabledIn: [], failOpen: [failOpen] };
+    expect(hookGuardSettingsFail(g)).toBe(true);
+    const text = hookGuardSettingsLines(g)!.join('\n');
+    expect(text).toContain('FAIL-OPEN');
+    expect(text).toContain(
+      `  .claude/settings.json: ${displayHook(failOpen.entry)}`,
+    );
+    expect(text).toContain('Add "onFailure": "block" to each of these hooks.');
+    expect(text).not.toContain('HOOKS OFF');
+  });
+
+  it('separates the two parts with a blank line when both hold', () => {
+    const lines = hookGuardSettingsLines({
+      disabledIn: ['.claude/settings.json'],
+      failOpen: [failOpen],
+    })!;
+    const blank = lines.indexOf('');
+    expect(blank).toBeGreaterThan(0);
+    expect(lines[blank + 1]).toContain('FAIL-OPEN');
+  });
+
+  it('the scope lines say the user-level file is unread and that this is a report, not a guard', () => {
+    const text = HOOK_SETTINGS_SCOPE_LINES.join('\n');
+    expect(text).toContain('~/.claude/settings.json is not read');
+    expect(text).toContain('A report, not a guard');
+  });
+});
+
+describe('displayHook — onFailure', () => {
+  const tmp = useTmpDir();
+
+  it('prints "onFailure" only when set, so a pasted guard is wired and fails closed', () => {
+    const entry = hookEntries(guarded('block'))![0]!;
+    expect(displayHook(entry)).toBe(
+      `PreToolUse [Write|Edit]: ${JSON.stringify({ type: 'command', command: GUARD, onFailure: 'block' })}`,
+    );
+    expect(displayHook(hookEntries(guarded())![0]!)).not.toContain('onFailure');
+
+    // Round trip: upstream's missing lines, pasted, satisfy both checks.
+    const repo = join(tmp.path(), 'repo');
+    const proj = join(tmp.path(), 'proj');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(join(proj, '.claude'), { recursive: true });
+    writeFileSync(
+      join(repo, '.claude/settings.json'),
+      JSON.stringify(guarded('block')),
+    );
+    const hooks: Record<string, unknown[]> = {};
+    for (const line of diffHookWiring(repo, proj).missing.map(displayHook)) {
+      const head = line.slice(0, line.indexOf(': {'));
+      const m = /^(\w+)(?: \[(.*)\])?$/.exec(head)!;
+      const hook: unknown = JSON.parse(line.slice(line.indexOf(': {') + 2));
+      (hooks[m[1]!] ??= []).push(
+        m[2] ? { matcher: m[2], hooks: [hook] } : { hooks: [hook] },
+      );
+    }
+    writeFileSync(
+      join(proj, '.claude/settings.json'),
+      JSON.stringify({ hooks }),
+    );
+    expect(diffHookWiring(repo, proj).status).toBe('match');
+    expect(hookGuardSettings(repo, proj)).toEqual({
+      disabledIn: [],
+      failOpen: [],
+    });
   });
 });

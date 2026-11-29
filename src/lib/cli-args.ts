@@ -175,8 +175,10 @@ const OPTIONS: readonly OptionSpec[] = [
         commands: ['status'],
         text: [
           'exit 1 on an outdated install, a modified, missing or unreadable',
-          'file, a surface upstream no longer ships, or an unwired hook',
-          '(under --no-drift, only outdated is checked)',
+          'file, a surface upstream no longer ships, an unwired hook, or a',
+          'project settings file that sets "disableAllHooks" or wires a guard',
+          'without upstream\'s "onFailure" (~/.claude/settings.json is not',
+          'read; under --no-drift, only outdated is checked)',
         ],
       },
     ],

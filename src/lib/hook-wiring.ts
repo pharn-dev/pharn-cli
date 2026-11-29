@@ -29,7 +29,8 @@ import { isPlainObject, safeJoin } from './validate.js';
 //
 // Equality is TEXTUAL over `Event · matcher · command · args`: an equivalent
 // rewrite reads as missing, and the message says so. Extra user hooks never
-// count.
+// count. `onFailure` is not part of that key: a guard wired without it is
+// wired, and `hookGuardSettings` (below) reports it as fail-open.
 // ---------------------------------------------------------------------------
 
 /** The per-user settings file Claude Code merges over `settings.json`. */
@@ -41,6 +42,12 @@ export interface HookEntry {
   matcher: string;
   command: string;
   args: string[];
+  /**
+   * Present only when the handler sets `"onFailure": "block"`: a guard that
+   * cannot start, exits other than 0 or 2, or times out then blocks the tool
+   * call instead of letting it through. Any other value is dropped.
+   */
+  onFailure?: 'block';
 }
 
 export type HookWiringStatus =
@@ -165,13 +172,22 @@ export function hookEntries(settings: unknown): HookEntry[] | null {
         const args = Array.isArray(hook.args)
           ? hook.args.filter((a): a is string => typeof a === 'string')
           : [];
-        out.push({ event, matcher, command: hook.command, args });
+        out.push({
+          event,
+          matcher,
+          command: hook.command,
+          args,
+          ...(hook.onFailure === 'block'
+            ? { onFailure: 'block' as const }
+            : {}),
+        });
       }
     }
   }
   return out;
 }
 
+// `onFailure` is deliberately left out (see the header).
 function entryKey(e: HookEntry): string {
   return JSON.stringify([e.event, e.matcher, e.command, e.args]);
 }
@@ -327,6 +343,108 @@ export function hooksReferencing(
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Settings that switch wired guards off, or make them fail open, while the
+// wiring compared above still looks complete (`pharn status` only):
+//
+// - `"disableAllHooks": true` in either project settings file: Claude Code
+//   runs no hook at all, both PHARN write guards included.
+// - a hook upstream wires with `"onFailure": "block"` that a project file
+//   wires (same textual key) without it: when that guard cannot start, exits
+//   other than 0 or 2, or times out, the write goes through.
+//
+// Read as `diffHookWiring` reads. An absent or unreadable file contributes
+// nothing here: `diffHookWiring` already reports an unreadable one. User-level
+// `~/.claude/settings.json` is not read, and the note says so. A REPORT, not a
+// guard: anything able to write a settings file can set either one after the
+// run.
+// ---------------------------------------------------------------------------
+
+/** A project wiring of a fail-closed upstream hook that lacks `onFailure`. */
+export interface FailOpenHook {
+  file: string;
+  entry: HookEntry;
+}
+
+export interface HookGuardSettings {
+  /** Project settings files setting `"disableAllHooks": true`, settings.json first. */
+  disabledIn: string[];
+  /** Upstream `"onFailure": "block"` hooks a project file wires without it. */
+  failOpen: FailOpenHook[];
+}
+
+const PROJECT_SETTINGS_FILES = [
+  CLAUDE_SETTINGS_FILE,
+  LOCAL_SETTINGS_FILE,
+] as const;
+
+/** Read the project's guard-disabling settings against the fetched clone. */
+export function hookGuardSettings(
+  repoDir: string,
+  projectRoot: string,
+): HookGuardSettings {
+  const upstream = readSettings(repoDir, CLAUDE_SETTINGS_FILE);
+  const blocking = new Set(
+    (upstream.kind === 'ok' ? (hookEntries(upstream.value) ?? []) : [])
+      .filter((e) => e.onFailure === 'block')
+      .map(entryKey),
+  );
+  const disabledIn: string[] = [];
+  const failOpen: FailOpenHook[] = [];
+  for (const file of PROJECT_SETTINGS_FILES) {
+    const read = readSettings(projectRoot, file);
+    if (read.kind !== 'ok') continue;
+    if (isPlainObject(read.value) && read.value.disableAllHooks === true)
+      disabledIn.push(file);
+    for (const entry of hookEntries(read.value) ?? [])
+      if (entry.onFailure !== 'block' && blocking.has(entryKey(entry)))
+        failOpen.push({ file, entry });
+  }
+  return { disabledIn, failOpen };
+}
+
+/** Does either setting fail `status --strict`? Both do: each leaves a guard off. */
+export function hookGuardSettingsFail(g: HookGuardSettings): boolean {
+  return g.disabledIn.length > 0 || g.failOpen.length > 0;
+}
+
+/**
+ * The guard-settings part of `status`'s HOOKS note, or `null` when neither
+ * setting is found. File names are pharn's constants; hooks go through
+ * `displayHook`.
+ */
+export function hookGuardSettingsLines(g: HookGuardSettings): string[] | null {
+  if (!hookGuardSettingsFail(g)) return null;
+  const lines: string[] = [];
+  if (g.disabledIn.length > 0)
+    lines.push(
+      '  HOOKS OFF — Claude Code runs no hook at all while a settings file sets',
+      '  "disableAllHooks": true, both PHARN write guards included, however',
+      '  complete the wiring looks:',
+      ...g.disabledIn.map((file) => `  ${file} sets "disableAllHooks": true`),
+      '  Remove the key, or set it to false.',
+    );
+  if (g.failOpen.length > 0) {
+    if (lines.length > 0) lines.push('');
+    lines.push(
+      '  FAIL-OPEN — upstream wires these guards with "onFailure": "block"; your',
+      '  line does not, so a guard that cannot start, crashes or times out lets',
+      '  the write through:',
+      ...g.failOpen.map(
+        ({ file, entry }) => `  ${file}: ${displayHook(entry)}`,
+      ),
+      '  Add "onFailure": "block" to each of these hooks.',
+    );
+  }
+  return lines;
+}
+
+/** What `status`'s HOOKS note says about what it cannot see. */
+export const HOOK_SETTINGS_SCOPE_LINES = [
+  `  User-level ~/.claude/settings.json is not read: a "disableAllHooks" set there is not seen.`,
+  '  A report, not a guard: a setting added after this run is not seen either.',
+];
+
 /**
  * Does this diff fail `status --strict`? A hook wired only locally IS wired for
  * this user, so `local-only` passes.
@@ -344,14 +462,17 @@ const MAX_LINE = 300;
 
 /**
  * One display line: `Event [matcher]: <the hook as JSON>`, `args` only when
- * present, so exec and shell forms print differently and a pasted line
- * satisfies the check. Escaped and capped at MAX_LINE characters.
+ * present, so exec and shell forms print differently, and `onFailure` only
+ * when set, so a pasted line satisfies both checks. Escaped and capped at
+ * MAX_LINE characters.
  */
 export function displayHook(e: HookEntry): string {
-  const hook =
-    e.args.length > 0
-      ? { type: 'command', command: e.command, args: e.args }
-      : { type: 'command', command: e.command };
+  const hook = {
+    type: 'command',
+    command: e.command,
+    ...(e.args.length > 0 ? { args: e.args } : {}),
+    ...(e.onFailure !== undefined ? { onFailure: e.onFailure } : {}),
+  };
   const where = e.matcher ? `${e.event} [${e.matcher}]` : e.event;
   const line = `${escapeUnsafe(where)}: ${escapeUnsafe(JSON.stringify(hook))}`;
   return line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line;
