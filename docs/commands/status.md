@@ -181,8 +181,10 @@ project. The `HOOKS` section works like this:
   you, and `--strict` passes. The section still names it, because it reaches neither your teammates
   nor CI (where that file does not exist).
 - **Hooks off.** `"disableAllHooks": true` in `.claude/settings.json` or `.claude/settings.local.json`
-  makes Claude Code run no hook at all, both PHARN write guards included, while the wiring stays
-  exactly as committed. The section names each project file that sets it, as
+  makes Claude Code run no hook at all for whoever loads that file, both PHARN write guards
+  included, while the wiring stays exactly as committed. It is reported per file, not as the
+  effective value: `settings.local.json` overrides `settings.json` for its one user, so a local
+  `false` turns hooks back on for you only, while teammates and CI still load the shared `true`. The section names each project file that sets it, as
   `.claude/settings.json sets "disableAllHooks": true`, under `HOOKS OFF`, and `--strict` exits `1`.
   The key absent, or set to anything but `true`, is no finding.
 - **Fail-open.** A hook upstream wires with `"onFailure": "block"` blocks the write when it cannot

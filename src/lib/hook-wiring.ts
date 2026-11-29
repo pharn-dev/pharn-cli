@@ -348,7 +348,9 @@ export function hooksReferencing(
 // wiring compared above still looks complete (`pharn status` only):
 //
 // - `"disableAllHooks": true` in either project settings file: Claude Code
-//   runs no hook at all, both PHARN write guards included.
+//   runs no hook at all for whoever loads that file, both PHARN write guards
+//   included. Reported per file, not as the effective value: a local `false`
+//   overrides a shared `true` for its one user only, and CI never has it.
 // - a hook upstream wires with `"onFailure": "block"` that a project file
 //   wires (same textual key) without it: when that guard cannot start, exits
 //   other than 0 or 2, or times out, the write goes through.
@@ -418,9 +420,10 @@ export function hookGuardSettingsLines(g: HookGuardSettings): string[] | null {
   const lines: string[] = [];
   if (g.disabledIn.length > 0)
     lines.push(
-      '  HOOKS OFF — Claude Code runs no hook at all while a settings file sets',
-      '  "disableAllHooks": true, both PHARN write guards included, however',
-      '  complete the wiring looks:',
+      '  HOOKS OFF — "disableAllHooks": true turns off every hook for whoever loads',
+      '  the file, both PHARN write guards included, however complete the wiring',
+      '  looks (settings.local.json, where present, overrides settings.json for',
+      '  its one user; teammates and CI load settings.json alone):',
       ...g.disabledIn.map((file) => `  ${file} sets "disableAllHooks": true`),
       '  Remove the key, or set it to false.',
     );
