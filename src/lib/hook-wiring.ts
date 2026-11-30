@@ -420,19 +420,19 @@ export function hookGuardSettingsLines(g: HookGuardSettings): string[] | null {
   const lines: string[] = [];
   if (g.disabledIn.length > 0)
     lines.push(
-      '  HOOKS OFF — "disableAllHooks": true turns off every hook for whoever loads',
-      '  the file, both PHARN write guards included, however complete the wiring',
-      '  looks (settings.local.json, where present, overrides settings.json for',
-      '  its one user; teammates and CI load settings.json alone):',
+      '  HOOKS OFF — "disableAllHooks": true stops every hook,',
+      '  both PHARN write guards included, for anyone who loads the file.',
+      '  settings.local.json overrides settings.json only for its own user;',
+      '  teammates and CI load settings.json.',
       ...g.disabledIn.map((file) => `  ${file} sets "disableAllHooks": true`),
       '  Remove the key, or set it to false.',
     );
   if (g.failOpen.length > 0) {
     if (lines.length > 0) lines.push('');
     lines.push(
-      '  FAIL-OPEN — upstream wires these guards with "onFailure": "block"; your',
-      '  line does not, so a guard that cannot start, crashes or times out lets',
-      '  the write through:',
+      '  FAIL-OPEN — upstream wires these guards with "onFailure": "block" and your',
+      '  line does not, so a guard that cannot start, crashes or times out lets the',
+      '  write through:',
       ...g.failOpen.map(
         ({ file, entry }) => `  ${file}: ${displayHook(entry)}`,
       ),
@@ -444,8 +444,8 @@ export function hookGuardSettingsLines(g: HookGuardSettings): string[] | null {
 
 /** What `status`'s HOOKS note says about what it cannot see. */
 export const HOOK_SETTINGS_SCOPE_LINES = [
-  `  User-level ~/.claude/settings.json is not read: a "disableAllHooks" set there is not seen.`,
-  '  A report, not a guard: a setting added after this run is not seen either.',
+  `  ~/.claude/settings.json (user level) is not read, so "disableAllHooks" set there is not seen.`,
+  '  This is a report, not a guard: a setting added after this run is not seen.',
 ];
 
 /**

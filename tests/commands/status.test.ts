@@ -733,10 +733,10 @@ describe('pharn status, end to end', () => {
       '.claude/settings.local.json sets "disableAllHooks": true',
     );
     expect(hooks).toContain(
-      'User-level ~/.claude/settings.json is not read: a "disableAllHooks" set there is not seen.',
+      '~/.claude/settings.json (user level) is not read, so "disableAllHooks" set there is not seen.',
     );
     expect(hooks).toContain(
-      'A report, not a guard: a setting added after this run is not seen either.',
+      'This is a report, not a guard: a setting added after this run is not seen.',
     );
     // The wiring itself matches: no unwired-hook part.
     expect(hooks).not.toContain('Upstream wires');
@@ -786,7 +786,7 @@ describe('pharn status, end to end', () => {
       '.claude/settings.json: PreToolUse [Write]: {"type":"command","command":"node .claude/hooks/guard.cjs"}',
     );
     expect(hooks).toContain('Add "onFailure": "block" to each of these hooks.');
-    expect(hooks).toContain('~/.claude/settings.json is not read');
+    expect(hooks).toContain('~/.claude/settings.json (user level) is not read');
     expect(hooks).not.toContain('HOOKS OFF');
     expect(await status({ strict: true })).toBe(1);
     const { report } = await statusJson({ strict: true });

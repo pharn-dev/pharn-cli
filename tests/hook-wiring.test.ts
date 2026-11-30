@@ -1378,8 +1378,8 @@ describe('hookGuardSettingsLines', () => {
 
   it('the scope lines say the user-level file is unread and that this is a report, not a guard', () => {
     const text = HOOK_SETTINGS_SCOPE_LINES.join('\n');
-    expect(text).toContain('~/.claude/settings.json is not read');
-    expect(text).toContain('A report, not a guard');
+    expect(text).toContain('~/.claude/settings.json (user level) is not read');
+    expect(text).toContain('This is a report, not a guard');
   });
 });
 

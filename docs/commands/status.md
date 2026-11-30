@@ -194,8 +194,8 @@ project. The `HOOKS` section works like this:
   field (the `Stop` hook, say) is never reported. The paste-ready lines carry the field when upstream
   sets it, so pasting one satisfies both checks.
 - **What it cannot see.** Whenever the section prints, it ends with two lines:
-  `User-level ~/.claude/settings.json is not read: a "disableAllHooks" set there is not seen.` and
-  `A report, not a guard: a setting added after this run is not seen either.` `status` reads your
+  `~/.claude/settings.json (user level) is not read, so "disableAllHooks" set there is not seen.` and
+  `This is a report, not a guard: a setting added after this run is not seen.` `status` reads your
   settings files once, when it runs. Anything that can write a settings file (an agent with `Bash`,
   say) can set either key afterwards, and nothing in `pharn` notices. Run `pharn status --strict` where
   it matters, in CI for the committed `settings.json`. CI never sees `settings.local.json`.
