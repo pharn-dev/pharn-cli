@@ -705,6 +705,115 @@ describe('pharn status, end to end', () => {
     expect(report.hooks?.status).toBe('local-only');
   });
 
+  // CORE-594: settings that switch the wired guards off, or make one fail
+  // open, while the wiring itself matches upstream.
+  it('HOOKS names each project settings file that sets disableAllHooks, and --strict exits 1; a file without it passes', async () => {
+    await installFresh();
+    const withKey = (value: unknown): string =>
+      JSON.stringify({
+        ...(JSON.parse(HOOK_SETTINGS) as object),
+        disableAllHooks: value,
+      });
+
+    // Negative control: the key absent, or false, is no finding.
+    write(SETTINGS, withKey(false));
+    expect(await status({ strict: true })).toBeNull();
+    expect(noteTitles()).not.toContain('HOOKS');
+    expect((await statusJson()).report.hooks).not.toHaveProperty('disabledIn');
+
+    write(SETTINGS, withKey(true));
+    write('.claude/settings.local.json', '{"disableAllHooks": true}\n');
+    expect(await status()).toBeNull();
+    const hooks = stripVTControlCharacters(note('HOOKS'));
+    expect(hooks).toContain('HOOKS OFF');
+    expect(hooks).toContain(
+      '.claude/settings.json sets "disableAllHooks": true',
+    );
+    expect(hooks).toContain(
+      '.claude/settings.local.json sets "disableAllHooks": true',
+    );
+    expect(hooks).toContain(
+      '~/.claude/settings.json (user level) is not read, so "disableAllHooks" set there is not seen.',
+    );
+    expect(hooks).toContain(
+      'This is a report, not a guard: a setting added after this run is not seen.',
+    );
+    // The wiring itself matches: no unwired-hook part.
+    expect(hooks).not.toContain('Upstream wires');
+
+    expect(await status({ strict: true })).toBe(1);
+    const { report, exitCode } = await statusJson({ strict: true });
+    expect(report.hooks).toMatchObject({
+      status: 'match',
+      disabledIn: ['.claude/settings.json', '.claude/settings.local.json'],
+    });
+    expect(report.strict).toEqual({ enabled: true, failed: true });
+    expect(exitCode).toBe(1);
+
+    // --no-drift reads no settings file: only the version is checked.
+    expect(await status({ drift: false, strict: true })).toBeNull();
+  });
+
+  it('HOOKS reports a guard wired without the "onFailure": "block" upstream gives it, and --strict exits 1', async () => {
+    const blocking = JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Write',
+            hooks: [
+              {
+                type: 'command',
+                command: 'node .claude/hooks/guard.cjs',
+                onFailure: 'block',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    upstream.tree[SETTINGS] = blocking;
+    await installFresh();
+    // A fresh install copies upstream's wiring verbatim: fail-closed.
+    expect(await status({ strict: true })).toBeNull();
+    expect(noteTitles()).not.toContain('HOOKS');
+
+    // The same hook, without the field: wired, but failing open.
+    write(SETTINGS, HOOK_SETTINGS);
+    expect(await status()).toBeNull();
+    const hooks = stripVTControlCharacters(note('HOOKS'));
+    expect(hooks).toContain('FAIL-OPEN');
+    expect(hooks).toContain(
+      '.claude/settings.json: PreToolUse [Write]: {"type":"command","command":"node .claude/hooks/guard.cjs"}',
+    );
+    expect(hooks).toContain('Add "onFailure": "block" to each of these hooks.');
+    expect(hooks).toContain('~/.claude/settings.json (user level) is not read');
+    expect(hooks).not.toContain('HOOKS OFF');
+    expect(await status({ strict: true })).toBe(1);
+    const { report } = await statusJson({ strict: true });
+    expect(report.hooks).toMatchObject({
+      status: 'match',
+      failOpen: [
+        {
+          file: '.claude/settings.json',
+          entry: {
+            event: 'PreToolUse',
+            matcher: 'Write',
+            command: 'node .claude/hooks/guard.cjs',
+            args: [],
+          },
+        },
+      ],
+    });
+
+    // Unwired altogether: the paste-ready line carries the field.
+    write(SETTINGS, '{}\n');
+    expect(await status()).toBeNull();
+    expect(note('HOOKS')).toContain(
+      'PreToolUse [Write]: {"type":"command","command":"node .claude/hooks/guard.cjs","onFailure":"block"}',
+    );
+    expect(note('HOOKS')).not.toContain('FAIL-OPEN');
+  });
+
   it('ORPHANED names a recorded file upstream stopped shipping — also from a store stamped for another state — and only with a usable store', async () => {
     await installWithOrphan();
     expect(await status()).toBeNull();

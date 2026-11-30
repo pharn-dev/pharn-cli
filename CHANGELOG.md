@@ -9,6 +9,16 @@ Releases 0.4.0 and older are in [CHANGELOG-ARCHIVE.md](CHANGELOG-ARCHIVE.md).
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-11-29
+
+### Added
+
+- **`pharn status` reports the two project settings that leave the PHARN write guards off, or failing open, while the hook wiring looks complete** (CORE-594). (1) `"disableAllHooks": true` in `.claude/settings.json` or `.claude/settings.local.json` makes Claude Code run no hook at all for whoever loads that file (`settings.local.json` overrides `settings.json` for its one user, so each file is reported, not the effective value). The `HOOKS` note now names each project file that sets it, as `.claude/settings.json sets "disableAllHooks": true`. (2) A hook that upstream wires with `"onFailure": "block"` blocks the write when it cannot start, exits with a code other than 0 or 2, or times out. A project line wiring the same hook without that field lets the write through, and the note lists it with its file under `FAIL-OPEN`. Both are new [strict conditions](docs/commands/status.md#strict-conditions), so `pharn status --strict` exits 1 on either. Whenever the `HOOKS` note prints, it now ends by saying that user-level `~/.claude/settings.json` is not read, and that this is a report, not a guard: a setting added after the run is not seen. `status --json` adds `hooks.disabledIn` and `hooks.failOpen`, each absent when empty, so neither key appears for a project with no such finding (the `HookEntry` objects themselves gain `onFailure`, below). A key absent, or set to anything but `true`, is no finding. A hook upstream wires without `onFailure` is never reported. `--no-drift` reads no settings file.
+
+### Changed
+
+- **The paste-ready hook lines carry `"onFailure": "block"` when upstream sets it.** `status`, `update`, `uninstall` and `init` print each hook as JSON. That JSON now includes the field when the hook sets it, so pasting a line `status` lists as missing no longer wires a guard that fails open. The `HookEntry` objects in the `--json` reports gain an `onFailure: "block"` key on those hooks (absent otherwise). Hook matching is unchanged: `onFailure` is not part of the textual key.
+
 ## [0.22.0] — 2026-11-25
 
 ### Added
@@ -541,7 +551,8 @@ _Never released: 0.9.0 followed on the same day, so `0.8.0` was neither tagged n
   matcher that silently stopped matching, or a comparator read in the wrong direction, would otherwise
   leave every assertion green.
 
-[Unreleased]: https://github.com/pharn-dev/pharn-cli/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/pharn-dev/pharn-cli/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/pharn-dev/pharn-cli/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/pharn-dev/pharn-cli/compare/v0.21.7...v0.22.0
 [0.21.7]: https://github.com/pharn-dev/pharn-cli/compare/v0.21.6...v0.21.7
 [0.21.6]: https://github.com/pharn-dev/pharn-cli/compare/v0.21.5...v0.21.6

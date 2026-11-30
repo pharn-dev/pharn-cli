@@ -1,4 +1,10 @@
-import { diffHookWiring, hookWiringLines } from '../lib/hook-wiring.js';
+import {
+  diffHookWiring,
+  HOOK_SETTINGS_SCOPE_LINES,
+  hookGuardSettings,
+  hookGuardSettingsLines,
+  hookWiringLines,
+} from '../lib/hook-wiring.js';
 import { intro, log, note, outro, spinner } from '@clack/prompts';
 import pc from '../lib/color.js';
 import { REPO } from '../lib/constants.js';
@@ -65,9 +71,11 @@ import type { InstalledCapability, PharnConfig } from '../types.js';
  *
  * Default clones once for both sections; `--no-drift` checks the version only.
  * `--strict` exits 1 on an outdated install, a modified, missing or unreadable
- * file, a declared surface upstream no longer ships, or an unwired upstream
- * hook — `strictFails` (lib/status-report.ts) is the one predicate, and
- * docs/commands/status.md lists it. The work is done once into ONE
+ * file, a declared surface upstream no longer ships, an unwired upstream hook,
+ * or a project setting that switches the hooks off or a guard fail-open
+ * (`disableAllHooks`, a missing `onFailure`) — `strictFails`
+ * (lib/status-report.ts) is the one predicate, and docs/commands/status.md
+ * lists it. The work is done once into ONE
  * `StatusReport` (lib/status-report.ts): `--json` prints it, the text notes are
  * rendered from it, and both read `--strict`'s verdict off it. `--json` emits
  * ONE object on stdout and nothing else; diagnostics and failures go to
@@ -204,6 +212,8 @@ function cloneInput(
       // settings.json is never compared as a file; what IS checked is whether
       // every upstream hook is wired here.
       hooks: diffHookWiring(repo.dir, cwd),
+      // ...and whether a project setting turns those hooks off or fail-open.
+      guards: hookGuardSettings(repo.dir, cwd),
       unknown: index.unknown,
       orphans: statusOrphans(repo.dir, cwd, config, frozen),
     },
@@ -225,8 +235,23 @@ function renderStatus(report: StatusReport, input: StatusReportInput): void {
   // ORPHANED: report only — no pharn command can clear one.
   const orphanLines = orphanNoteLines(report.orphans ?? []);
   if (orphanLines) note(orphanLines.join('\n'), 'ORPHANED');
-  const hookLines = hookWiringLines(drift.hooks);
-  if (hookLines) note(hookLines.join('\n'), 'HOOKS');
+  printHooks(drift);
+}
+
+// HOOKS note: the wiring drift, then the settings that leave wired guards off
+// or fail-open, then what the check cannot see. Silent when all is in order.
+function printHooks(drift: NonNullable<StatusReportInput['drift']>): void {
+  const wiring = hookWiringLines(drift.hooks);
+  const guards =
+    drift.guards === undefined ? null : hookGuardSettingsLines(drift.guards);
+  if (wiring === null && guards === null) return;
+  const lines = [...(wiring ?? [])];
+  if (guards !== null) {
+    if (lines.length > 0) lines.push('');
+    lines.push(...guards);
+  }
+  lines.push('', ...HOOK_SETTINGS_SCOPE_LINES.map((line) => pc.dim(line)));
+  note(lines.join('\n'), 'HOOKS');
 }
 
 // `--no-drift`'s version check without a clone: ONE bounded GET of
