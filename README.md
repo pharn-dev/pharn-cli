@@ -167,8 +167,7 @@ and one writer at a time holds `pharn/.lock`, while `list` and `status` never ta
 The [`pharn-dev/skills`](https://github.com/pharn-dev/skills) repository ships a `pharn-cli` skill that
 operates this CLI for you: ask "Is PHARN up to date in this project?" or "What would an update change?" and
 it runs the read-only checks and a `--dry-run` first, applies updates without overwriting your edits, and
-adds or removes grillers and lenses. It also carries `phargus` skills for
-[Phargus](https://github.com/pharn-dev/phargus). In Claude Code, run `/plugin marketplace add pharn-dev/skills`
+adds or removes grillers and lenses. In Claude Code, run `/plugin marketplace add pharn-dev/skills`
 then `/plugin install pharn@pharn-dev`, or use `npx skills add pharn-dev/skills --skill pharn-cli`. The skills
 are optional.
 

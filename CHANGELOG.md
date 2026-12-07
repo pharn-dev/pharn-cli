@@ -9,6 +9,10 @@ Releases 0.4.0 and older are in [CHANGELOG-ARCHIVE.md](CHANGELOG-ARCHIVE.md).
 
 ## [Unreleased]
 
+### Removed
+
+- **Internal: Phargus is no longer part of this repository.** The `@pharn-dev/phargus` dev dependency, the `phargus:run` and `phargus:collect` scripts, `phargus.config.json`, the copied tools in `.phargus/tools/`, the `phargus-*` skills and the contributor-guide section are gone, and the README no longer mentions Phargus. The published package is unaffected.
+
 ## [0.23.0] — 2026-11-29
 
 ### Added
