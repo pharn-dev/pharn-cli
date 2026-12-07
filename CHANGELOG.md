@@ -248,7 +248,7 @@ The published CLI behaves exactly as 0.18.3: apart from the version number, noth
 
 ### Added
 
-- **Phargus for local runtime diagnostics.** `@pharn-dev/phargus` 0.1.x is a dev dependency (not in the published package), with `phargus.config.json`, a copied collector in `.phargus/tools/`, and two scripts: `phargus:run` (the built CLI with the Phargus agent preloaded) and `phargus:collect`. The project-scoped `phargus-*` skills are installed from `pharn-dev/skills`, and the `pharn-ci-*` skills are refreshed. See [docs/contributing.md](docs/contributing.md#runtime-diagnostics-phargus).
+- **Phargus for local runtime diagnostics.** `@pharn-dev/phargus` 0.1.x is a dev dependency (not in the published package), with `phargus.config.json`, a copied collector in `.phargus/tools/`, and two scripts: `phargus:run` (the built CLI with the Phargus agent preloaded) and `phargus:collect`. The project-scoped `phargus-*` skills are installed from `pharn-dev/skills`, and the `pharn-ci-*` skills are refreshed.
 
 ### Changed
 
