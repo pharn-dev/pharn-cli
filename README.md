@@ -1,3 +1,9 @@
+> [!WARNING]
+> **This project is archived.** `@pharn-dev/pharn` installs pharn-oss, which is closed.
+> The package stays on npm and installs the last pharn-oss release, with no updates.
+> The successor is [pharn-loop](https://github.com/pharn-dev/pharn-loop). It will run
+> with `npx` and install nothing into your repository. It has no release yet.
+
 <div align="center">
 
 <p align="center">
